@@ -1,26 +1,32 @@
 version: 2
+
 updates:
-  - package-ecosystem: maven
-    directory: /usuarios
+  - package-ecosystem: "maven"
+    directory: "/usuarios"
     schedule:
-      interval: weekly
+      interval: "weekly"
+    open-pull-requests-limit: 0
 
-  - package-ecosystem: maven
-    directory: /pacientes
+  - package-ecosystem: "maven"
+    directory: "/pacientes"
     schedule:
-      interval: weekly
+      interval: "weekly"
+    open-pull-requests-limit: 0
 
-  - package-ecosystem: docker
-    directory: /usuarios
+  - package-ecosystem: "docker"
+    directory: "/usuarios"
     schedule:
-      interval: weekly
+      interval: "weekly"
+    open-pull-requests-limit: 0
 
-  - package-ecosystem: docker
-    directory: /pacientes
+  - package-ecosystem: "docker"
+    directory: "/pacientes"
     schedule:
-      interval: weekly
+      interval: "weekly"
+    open-pull-requests-limit: 0
 
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: "github-actions"
+    directory: "/"
     schedule:
-      interval: weekly
+      interval: "weekly"
+    open-pull-requests-limit: 0
