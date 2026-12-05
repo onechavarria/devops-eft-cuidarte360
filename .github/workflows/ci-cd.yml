@@ -27,7 +27,7 @@ jobs:
           name: jacoco
           path: '*/target/site/jacoco/'
       - name: SonarQube Quality Gate
-        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main')
         uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -70,8 +70,12 @@ jobs:
         with:
           name: images
           path: images.tar.gz
-      - if: always()
-        run: docker compose down -v
+      - name: Limpiar contenedores
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose down -v
+          fi
   publish:
     needs: ci
     if: github.event_name != 'pull_request'
