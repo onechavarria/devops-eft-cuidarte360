@@ -27,7 +27,7 @@ jobs:
           name: jacoco
           path: '*/target/site/jacoco/'
       - name: SonarQube Quality Gate
-        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        if: github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main')
         uses: SonarSource/sonarqube-scan-action@v6
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
@@ -37,7 +37,7 @@ jobs:
             -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
             -Dsonar.qualitygate.wait=true
       - name: Escaneo de secretos y dependencias
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
         with:
           scan-type: fs
           scan-ref: '.'
@@ -51,13 +51,13 @@ jobs:
           bash scripts/acceptance-tests.sh
           for svc in usuarios pacientes; do docker tag "$(docker compose images -q $svc | head -1)" "$svc:ci"; done
       - name: Escanear imagen usuarios
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
         with:
           image-ref: usuarios:ci
           severity: HIGH,CRITICAL
           exit-code: '1'
       - name: Escanear imagen pacientes
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1
         with:
           image-ref: pacientes:ci
           severity: HIGH,CRITICAL
@@ -70,8 +70,12 @@ jobs:
         with:
           name: images
           path: images.tar.gz
-      - if: always()
-        run: docker compose down -v
+      - name: Limpiar contenedores
+        if: always()
+        run: |
+          if [ -f .env ]; then
+            docker compose down -v
+          fi
   publish:
     needs: ci
     if: github.event_name != 'pull_request'
