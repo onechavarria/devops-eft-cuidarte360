@@ -1,0 +1,113 @@
+name: Cuidarte360 CI/CD
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pruebas dentro de Docker y cobertura
+        run: |
+          for svc in usuarios pacientes; do
+            docker build --target build -t test-$svc ./$svc
+            cid=$(docker create test-$svc)
+            docker cp "$cid:/app/target" "$svc/target"
+            docker rm "$cid"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: jacoco
+          path: '*/target/site/jacoco/'
+      - name: SonarQube Quality Gate
+        if: github.event_name != 'pull_request' || github.base_ref == 'main'
+        uses: SonarSource/sonarqube-scan-action@v6
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >-
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+            -Dsonar.qualitygate.wait=true
+      - name: Escaneo de secretos y dependencias
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scan-ref: '.'
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Construir y probar integración
+        run: |
+          printf 'POSTGRES_USER=cuidarte\nPOSTGRES_DB=cuidarte360\nPOSTGRES_PASSWORD=%s\nJWT_SECRET=%s\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" > .env
+          docker compose up -d --build --wait --wait-timeout 240
+          bash scripts/acceptance-tests.sh
+          for svc in usuarios pacientes; do docker tag "$(docker compose images -q $svc | head -1)" "$svc:ci"; done
+      - name: Escanear imagen usuarios
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: usuarios:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Escanear imagen pacientes
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          image-ref: pacientes:ci
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Exportar imágenes verificadas
+        if: github.event_name != 'pull_request'
+        run: docker save usuarios:ci pacientes:ci | gzip > images.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: images
+          path: images.tar.gz
+      - if: always()
+        run: docker compose down -v
+  publish:
+    needs: ci
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+      - run: |
+          docker load -i images.tar.gz
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          base="ghcr.io/${GITHUB_REPOSITORY,,}"
+          for svc in usuarios pacientes; do
+            docker tag "$svc:ci" "$base/$svc:$GITHUB_SHA"
+            docker push "$base/$svc:$GITHUB_SHA"
+          done
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  deploy:
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-kubectl@v4
+      - name: Desplegar EKS
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+        run: |
+          export IMAGE_BASE="ghcr.io/${GITHUB_REPOSITORY,,}" IMAGE_TAG="$GITHUB_SHA"
+          bash scripts/deploy.sh

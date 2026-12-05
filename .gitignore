@@ -1,0 +1,16 @@
+.env
+**/target/
+.idea/
+.vscode/
+*.log
+.DS_Store
+
+.classpath
+.project
+.settings/
+
+.local/
+images.tar.gz
+
+.env
+.local/
